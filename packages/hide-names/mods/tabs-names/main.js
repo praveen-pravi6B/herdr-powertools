@@ -46,6 +46,7 @@ export default class Tabs extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "toggle-git") this.togglePanel("git");
+        else if (command === "toggle-docker") { const sp = spaces().find(p => p.active); if (sp && (shared("docker.spaces") ?? []).includes(sp.id)) this.togglePanel("docker"); }
         else if (this.hasEditor && (command === "toggle-editor" || command === "open-editor")) this.editorAction(focused()?.tab, command);
       }
     });
@@ -176,10 +177,12 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const hasDocker = Boolean(space && (shared("docker.spaces") ?? []).includes(space.id));
+    const enabled = (shared("workspace.panels") ?? ["files", "changes"]).filter(id => id !== "docker" || hasDocker);
     // names: the Power Tools panel has a Search child and Git in the Changes slot.
     const search = find(body, "search")?.content?.mod === "project-search";
     const git = find(body, "changes")?.content?.mod === "git-panel";
+    const docker = find(body, "docker")?.content?.mod === "docker-panel";
     this.syncPanel(space, panel, body, enabled);
     // names: Editor toggles a pane, while Files, Search and Git switch the side panel.
     const toolButton = (id, label, icon, on, click) => h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -201,6 +204,7 @@ export default class Tabs extends View {
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(search, el => el.child(panelButton("search", "Search", "mods/workspace-chrome/search.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", git ? "Git" : "Changes", "mods/changes/changes.svg")))
+      .when(docker && enabled.includes("docker"), el => el.child(panelButton("docker", "Docker", "mods/docker-panel/docker.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-names/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-names/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-names/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

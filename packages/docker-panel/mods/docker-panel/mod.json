@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "Docker: Refresh Containers",
+      "command": "docker-panel.refresh",
+      "group": "Docker",
+      "words": "containers reload"
+    }
+  ]
+}

@@ -497,6 +497,8 @@ export default class Spaces extends View {
     this.keys = keys;
     this.stackMap = {};
     for (const r of list) this.stackMap[r.w.id] = this.stacksOf(r.w, r.g?.top ?? place(r.w, ps));
+    const dockerSpaces = list.filter((r) => this.stackMap[r.w.id].some((x) => x.kind === "compose")).map((r) => r.w.id).sort();
+    if (JSON.stringify(dockerSpaces) !== JSON.stringify(shared("docker.spaces") ?? [])) setShared("docker.spaces", dockerSpaces);
 
     const m = model.load();
     // New spaces, once their git is known (or isn't coming): next to their repo's space, else where
