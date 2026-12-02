@@ -105,7 +105,7 @@ const CHEVRON = { open: "mods/workspace-chrome/chevron-down.svg", shut: "mods/wo
 
 // ---------------------------------------------------------------- words
 
-const short = (ms) => WEEKDAYS[new Date(ms).getDay()].slice(0, 3);
+const short = (ms) => { const t = new Date(ms); return WEEK_MS > 8 * 86_400_000 ? `${t.getDate()}` : WEEKDAYS[t.getDay()].slice(0, 3); };
 const date = (ms) => { const t = new Date(ms); return `${t.getDate()} ${MONTHS[t.getMonth()]}`; };
 const when = (ms, now) => `${dayWord(ms, now)} ${clock(ms)}`;
 function ago(ms, now) {
@@ -609,7 +609,7 @@ export default class Usage extends View {
       const b = limitBlock(w.pct, w.end, WEEK_MS, now);
       if (!b) continue;
       verdicts.push({ agent, level: b.level, ...verdict(AGENTS[agent], b, w.burst, now) });
-      rulers.push({ id: `${agent}-week`, agent, week: true, name: `${AGENTS[agent]} week`, plan: agent === "codex" ? plan(lx?.plan) : null, block: b, view: w });
+      rulers.push({ id: `${agent}-week`, agent, week: true, name: `${AGENTS[agent]} month`, plan: agent === "codex" ? plan(lx?.plan) : null, block: b, view: w });
     }
     // The shorter windows, when there is a reading of one.
     const fh = weeks.claude?.fiveHour;
@@ -835,10 +835,15 @@ export default class Usage extends View {
     if (r.week) {
       const at = (ms) => evenAt(start, end, ms) / 100 * W;
       const today = localMidnight(now);
+      const days = Math.round((end - start) / 86_400_000);
+      const step = days > 14 ? 5 : 1;
+      let dayIdx = 0;
       for (let d = localMidnight(start); d < end; d = nextLocalMidnight(d)) {
         const a = Math.max(d, start), e = Math.min(nextLocalMidnight(d), end);
-        if (d > start) el.child(div().absolute().left(at(d)).top(0).w(1).h(4).bg(t.border));
-        if (at(e) - at(a) < 26) continue;
+        const showTick = step === 1 || dayIdx % step === 0 || d === today;
+        dayIdx++;
+        if (d > start && showTick) el.child(div().absolute().left(at(d)).top(0).w(1).h(4).bg(t.border));
+        if (!showTick || at(e) - at(a) < 26) continue;
         el.child(div().absolute().left(at(a) + 4).top(1).text_size(LABEL - 1).text_color(d === today ? t.foreground : t.dim).child(short(d + 12 * HOUR_MS)));
       }
     } else {
@@ -953,7 +958,7 @@ export default class Usage extends View {
         .when(!on, (d) => d.hover((st) => st.text_color(t.foreground)))
         .on_click((_e, cx) => { this.focus = agent; cx.notify(); })
         .child(agentIcon(agent, 14))
-        .child(div().child(`${AGENTS[agent]} week`)));
+        .child(div().child(`${AGENTS[agent]} month`)));
     }
     return el;
   }
@@ -986,7 +991,7 @@ export default class Usage extends View {
   column(t, agent, lay, tabs, last) {
     const title = h_flex().flex_none().h(CHART_TITLE).mb(6).gap(8).items_center()
       .child(tabs ? this.switcher(t) : h_flex().gap(7).items_center().text_size(BODY).font_semibold()
-        .child(agentIcon(agent, 14)).child(div().child(`${AGENTS[agent]} week`)))
+        .child(agentIcon(agent, 14)).child(div().child(`${AGENTS[agent]} month`)))
       .child(div().flex_1());
     if (last) title.child(div().text_size(LABEL).text_color(t.dim).whitespace_nowrap().child("shaded: 00–08, not counted"));
     return v_flex().flex_1().min_w(0)
@@ -1035,14 +1040,27 @@ export default class Usage extends View {
     const axis = (v, text) => box.child(div().absolute().left(0).top(y(v) - 8).w(AXIS_W - 8).whitespace_nowrap().text_right().text_size(LABEL).text_color(t.dim).font_family(MONO).child(text));
     axis(100, "100%");
     axis(50, "50%");
-    for (let d = nextLocalMidnight(w.start); d <= w.end; d = nextLocalMidnight(d)) {
-      box.child(div().absolute().left(x(d)).top(y1).w(1).h(5).bg(t.border));
+    { const chartDays = Math.round((w.end - w.start) / 86_400_000);
+      const chartStep = chartDays > 14 ? 5 : 1;
+      let ci = 0;
+      for (let d = nextLocalMidnight(w.start); d <= w.end; d = nextLocalMidnight(d)) {
+        ci++;
+        if (chartStep === 1 || ci % chartStep === 0) box.child(div().absolute().left(x(d)).top(y1).w(1).h(5).bg(t.border));
+      }
     }
     // The day names.
-    for (let d = localMidnight(w.start); d < w.end; d = nextLocalMidnight(d)) {
-      const a = Math.max(d, w.start);
-      if (x(Math.min(nextLocalMidnight(d), w.end)) - x(a) < 28) continue;
-      box.child(div().absolute().left(x(a) + 4).top(y1 + 4).text_size(LABEL).text_color(t.dim).child(short(d + 12 * HOUR_MS)));
+    { const chartDays2 = Math.round((w.end - w.start) / 86_400_000);
+      const chartStep2 = chartDays2 > 14 ? 5 : 1;
+      let ci2 = 0;
+      const today2 = localMidnight(now);
+      for (let d = localMidnight(w.start); d < w.end; d = nextLocalMidnight(d)) {
+        const showLabel = chartStep2 === 1 || ci2 % chartStep2 === 0 || d === today2;
+        ci2++;
+        if (!showLabel) continue;
+        const a = Math.max(d, w.start);
+        if (x(Math.min(nextLocalMidnight(d), w.end)) - x(a) < 28) continue;
+        box.child(div().absolute().left(x(a) + 4).top(y1 + 4).text_size(LABEL).text_color(d === today2 ? t.foreground : t.dim).child(short(d + 12 * HOUR_MS)));
+      }
     }
     // Used so far, by project, then its edge; the even pace; the projection and a burst. Quieter
     // than the rulers.

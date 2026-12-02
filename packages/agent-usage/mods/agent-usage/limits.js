@@ -24,10 +24,17 @@ export function dayWord(ms, now) {
   if (d === next.getTime()) return "tomorrow";
   return WEEKDAYS[new Date(ms).getDay()];
 }
-// "Fri 11:32", or "today 11:32".
+// "Fri 11:32", "today 11:32", or "Jan 1 05:30" when more than 6 days away.
 export function shortWhen(ms, now) {
   const w = dayWord(ms, now);
-  return `${w === "today" || w === "tomorrow" ? w : w.slice(0, 3)} ${clock(ms)}`;
+  if (w === "today" || w === "tomorrow") return `${w} ${clock(ms)}`;
+  const diff = ms - now;
+  if (diff > 6 * 24 * 60 * 60 * 1000) {
+    const d = new Date(ms);
+    const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    return `${months[d.getMonth()]} ${d.getDate()} ${clock(ms)}`;
+  }
+  return `${w.slice(0, 3)} ${clock(ms)}`;
 }
 // "3d 19h", "5h 12m", "40m".
 export function span(ms) {

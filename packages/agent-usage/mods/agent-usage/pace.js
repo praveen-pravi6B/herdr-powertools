@@ -10,7 +10,7 @@
 // Nothing here touches the app, so it runs under node.
 
 export const DAY_START_HOUR = 8;
-export const WEEK_MS = 7 * 86_400_000;
+export const WEEK_MS = 30 * 86_400_000;
 export const HOUR_MS = 3_600_000;
 // One usable day: the elapsed time is never taken as less, so the week's first hours don't
 // project to several hundred percent.
