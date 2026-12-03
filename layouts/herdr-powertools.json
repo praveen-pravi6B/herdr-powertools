@@ -175,6 +175,14 @@
                       "content": {
                         "mod": "docker-panel"
                       }
+                    },
+                    {
+                      "id": "conflicts",
+                      "type": "block",
+                      "content": {
+                        "mod": "conflict-viewer",
+                        "props": { "role": "panel" }
+                      }
                     }
                   ],
                   "active": "files"
@@ -270,6 +278,17 @@
                 "panel": "panel"
               }
             }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
+          "id": "conflicts-watch",
+          "type": "block",
+          "content": {
+            "mod": "conflict-viewer",
+            "props": { "role": "watch" }
           },
           "size": {
             "px": 0

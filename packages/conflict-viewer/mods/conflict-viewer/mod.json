@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "Conflict Viewer",
+  "palette": [
+    { "title": "Conflicts: Refresh", "command": "conflict-viewer.refresh", "group": "Git", "words": "merge rebase conflicts reload" }
+  ]
+}

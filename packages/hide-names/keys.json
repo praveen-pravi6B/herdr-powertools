@@ -3,6 +3,7 @@
     "cmd-shift-e": "tabs-names.toggle-editor",
     "ctrl-cmd-g": "tabs-names.toggle-git",
     "cmd-shift-k": "tabs-names.toggle-docker",
+    "cmd-shift-m": "tabs-names.toggle-conflicts",
     "cmd-shift-h": "hide-names.toggle"
   }
 }

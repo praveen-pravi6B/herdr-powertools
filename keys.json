@@ -29,6 +29,7 @@
     "cmd-shift-p": "app.palette",
     "cmd-shift-u": "mod.open:agent-usage",
     "cmd-shift-k": "tabs-names.toggle-docker",
+    "cmd-shift-m": "tabs-names.toggle-conflicts",
     "cmd-shift-h": "hide-names.toggle",
     "cmd-,": "app.settings",
     "cmd-d": "pane.split:right",
