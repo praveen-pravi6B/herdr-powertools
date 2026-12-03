@@ -1,0 +1,9 @@
+{
+  "global": {
+    "ctrl-cmd-m": "mod.open:ytmusic-mini",
+    "ctrl-cmd-p": "ytmusic-mini.toggle",
+    "ctrl-cmd-left": "ytmusic-mini.previous",
+    "ctrl-cmd-right": "ytmusic-mini.next",
+    "ctrl-cmd-l": "ytmusic-mini.like"
+  }
+}

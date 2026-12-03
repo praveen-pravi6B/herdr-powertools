@@ -177,7 +177,7 @@ All in `keys.json`. A feature's page says what each key does; this is what to co
 | Project Search | the sections `mod:project-search` and `mod:project-search > Input`, and `cmd-shift-f`, `f4`, `shift-f4` from `global` |
 | Go to File | the section `mod:go-to-file > Input`, and `cmd-o` from `global` |
 | Quick Actions | `alt-q` from `global` |
-| Spotify Mini | The `spotify-mini` actions in `global` (Ctrl+Cmd with M, P, arrows or L) |
+| Music | The `ytmusic-mini` actions in `global` (Ctrl+Cmd with M, P, Left, Right or L). Spotify Mini's own actions are not in the shipped `keys.json` |
 | Hide Names | `cmd-shift-h` from `global` |
 | Usage | `cmd-shift-u` from `global` |
 | Jumping to an agent | `cmd-alt-1` to `cmd-alt-9` from `global` |

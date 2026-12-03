@@ -210,11 +210,11 @@
               }
             },
             {
-              "id": "spotify-status",
+              "id": "music-status",
               "type": "block",
               "content": {
-                "mod": "spotify-mini",
-                "props": { "statusBlock": "spotify-status" }
+                "mod": "ytmusic-mini",
+                "props": { "statusBlock": "music-status" }
               },
               "size": { "px": 32 }
             },

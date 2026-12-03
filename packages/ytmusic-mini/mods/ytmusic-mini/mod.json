@@ -1,0 +1,38 @@
+{
+  "place": "none",
+  "title": "YouTube Music Mini",
+  "overlay": {
+    "kind": "dialog",
+    "width": 460,
+    "height": 440
+  },
+  "palette": [
+    {
+      "title": "YouTube Music Mini",
+      "command": "mod.open",
+      "args": {
+        "name": "ytmusic-mini"
+      },
+      "group": "Music",
+      "words": "youtube music player sign in"
+    },
+    {
+      "title": "YouTube Music: Play/Pause",
+      "command": "ytmusic-mini.toggle",
+      "group": "Music",
+      "words": "youtube music play pause"
+    },
+    {
+      "title": "YouTube Music: Next",
+      "command": "ytmusic-mini.next",
+      "group": "Music",
+      "words": "youtube music skip"
+    },
+    {
+      "title": "YouTube Music: Previous",
+      "command": "ytmusic-mini.previous",
+      "group": "Music",
+      "words": "youtube music back"
+    }
+  ]
+}

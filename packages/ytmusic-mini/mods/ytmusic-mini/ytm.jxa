@@ -1,0 +1,104 @@
+// Controls a YouTube Music tab in the browser you already use (Chrome, Brave or Safari) through
+// Apple Events. Run with osascript -l JavaScript ytm.jxa <command> [argument].
+// The browser needs "Allow JavaScript from Apple Events" (View > Developer; Safari: Develop menu).
+ObjC.import("Foundation");
+const BROWSERS = [["Brave Browser", "chrome"], ["Google Chrome", "chrome"], ["Safari", "safari"]];
+const ART_DIR = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey("HERDR_APP_HOME")) ||
+  ObjC.unwrap($.NSHomeDirectory()) + "/.config/herdr-app";
+
+const READ = `(() => {
+  const v = document.querySelector("video"), m = navigator.mediaSession.metadata;
+  const like = document.querySelector("ytmusic-player-bar ytmusic-like-button-renderer");
+  const signedIn = Boolean(document.querySelector("ytmusic-settings-button img, ytmusic-nav-bar #avatar img")) &&
+    !document.querySelector("ytmusic-nav-bar a.sign-in-link, ytmusic-nav-bar [aria-label*='Sign in']");
+  return JSON.stringify({
+    signedIn, title: m ? m.title : "", artist: m ? m.artist : "", album: m ? m.album : "",
+    art: m && m.artwork && m.artwork.length ? m.artwork[m.artwork.length - 1].src : "",
+    playing: v ? !v.paused : false,
+    position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0,
+    volume: v ? Math.round(v.volume * 100) : null,
+    liked: like ? like.getAttribute("like-status") === "LIKE" : false
+  });
+})()`;
+
+const click = (selectors) => `(() => { for (const s of ${JSON.stringify(selectors)}) { const e = document.querySelector(s); if (e) { e.click(); return "ok"; } } return "missing"; })()`;
+const ACTIONS = {
+  toggle: click(["ytmusic-player-bar #play-pause-button", "#play-pause-button"]),
+  next: click(["ytmusic-player-bar .next-button", ".next-button"]),
+  previous: click(["ytmusic-player-bar .previous-button", ".previous-button"]),
+  like: click(["ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button", "ytmusic-player-bar ytmusic-like-button-renderer .like"]),
+};
+
+function find() {
+  for (const [name, kind] of BROWSERS) {
+    let app;
+    try { app = Application(name); if (!app.running()) continue; } catch (_) { continue; }
+    let urls;
+    try { urls = app.windows.tabs.url(); }
+    catch (e) {
+      const text = String(e.message || e);
+      if (/-1743|not allowed|not authori[sz]ed/i.test(text)) throw { permission: name };
+      continue;
+    }
+    for (let w = 0; w < urls.length; w++)
+      for (let t = 0; t < urls[w].length; t++)
+        if (/^https:\/\/music\.youtube\.com\//.test(urls[w][t])) return { app, kind, name, win: app.windows[w], index: t, tab: app.windows[w].tabs[t] };
+  }
+  return null;
+}
+
+function inPage(found, js) {
+  return found.kind === "safari" ? found.app.doJavaScript(js, { in: found.tab }) : found.tab.execute({ javascript: js });
+}
+
+function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(16); }
+
+function cover(url) {
+  if (!/^https:\/\//.test(url)) return null;
+  const rel = "data/ytmusic-mini/art/" + hash(url) + ".jpg";
+  const file = ART_DIR + "/" + rel;
+  const fm = $.NSFileManager.defaultManager;
+  if (!fm.fileExistsAtPath(file)) {
+    try {
+      fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError($(file).stringByDeletingLastPathComponent, true, $(), null);
+      const data = $.NSData.dataWithContentsOfURL($.NSURL.URLWithString(url));
+      if (!data || !data.length || !data.writeToFileAtomically(file, true)) return null;
+      const dir = ART_DIR + "/data/ytmusic-mini/art";
+      const names = ObjC.deepUnwrap(fm.contentsOfDirectoryAtPathError(dir, null)) || [];
+      const files = names.map((n) => ({ n, t: Number(fm.attributesOfItemAtPathError(dir + "/" + n, null).fileModificationDate.timeIntervalSince1970) }));
+      for (const old of files.sort((a, b) => b.t - a.t).slice(8)) fm.removeItemAtPathError(dir + "/" + old.n, null);
+    } catch (_) { return null; }
+  }
+  return rel;
+}
+
+function main(command, arg) {
+  const observed = Date.now();
+  let found;
+  try { found = find(); }
+  catch (e) {
+    if (e && e.permission) return { ok: false, needsPermission: true, browser: e.permission, error: `Allow Herdr to control ${e.permission}: System Settings > Privacy & Security > Automation.` };
+    throw e;
+  }
+  if (!found) return { ok: true, running: false, observed };
+  try {
+    if (command === "show") { found.app.activate(); if (found.kind === "safari") found.win.currentTab = found.tab; else found.win.activeTabIndex = found.index + 1; }
+    else if (ACTIONS[command]) inPage(found, ACTIONS[command]);
+    else if (command === "volume") inPage(found, `(() => { const n = ${Math.max(0, Math.min(100, Number(arg) || 0))}; const sl = document.querySelector("#volume-slider"); if (sl) { sl.value = n; sl.dispatchEvent(new Event("change")); } const v = document.querySelector("video"); if (v) v.volume = n / 100; })()`);
+    else if (command === "seek") inPage(found, `document.querySelector("video").currentTime = ${Math.max(0, Number(arg) || 0)}`);
+    else if (command === "open") {
+      if (!/^https:\/\/music\.youtube\.com\//.test(arg || "")) return { ok: false, error: "Only music.youtube.com links open here." };
+      found.tab.url = arg;
+    } else if (command !== "state") return { ok: false, error: "Unknown command." };
+    const info = JSON.parse(inPage(found, READ));
+    return { ok: true, running: true, browser: found.name, signedIn: info.signedIn, playing: info.playing, volume: info.volume,
+      track: info.title ? { title: info.title, artist: info.artist, album: info.album, art: info.art ? cover(info.art) : null, position: info.position, duration: info.duration, liked: info.liked } : null, observed };
+  } catch (e) {
+    const text = String(e.message || e);
+    if (/Apple ?Events|AppleScript|turned off/i.test(text)) return { ok: false, needsSetting: true, browser: found.name, error: `Turn on "Allow JavaScript from Apple Events" in ${found.name}.` };
+    return { ok: false, error: text };
+  }
+}
+
+function run_(argv) { return JSON.stringify(main(argv[0] || "state", argv[1])); }
+globalThis.run = run_;
