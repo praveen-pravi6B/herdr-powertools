@@ -2,7 +2,8 @@
 // Apple Events. Run with osascript -l JavaScript ytm.jxa <command> [argument].
 // The browser needs "Allow JavaScript from Apple Events" (View > Developer; Safari: Develop menu).
 ObjC.import("Foundation");
-const BROWSERS = [["Brave Browser", "chrome"], ["Google Chrome", "chrome"], ["Safari", "safari"]];
+// Browsers that script tabs through Apple Events. Firefox has no such interface.
+const BROWSERS = [["Brave Browser", "chrome"], ["Brave Browser Beta", "chrome"], ["Google Chrome", "chrome"], ["Microsoft Edge", "chrome"], ["Arc", "chrome"], ["Vivaldi", "chrome"], ["Opera", "chrome"], ["Chromium", "chrome"], ["Safari", "safari"]];
 const ART_DIR = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey("HERDR_APP_HOME")) ||
   ObjC.unwrap($.NSHomeDirectory()) + "/.config/herdr-app";
 
@@ -11,8 +12,13 @@ const READ = `(() => {
   const like = document.querySelector("ytmusic-player-bar ytmusic-like-button-renderer");
   const signedIn = Boolean(document.querySelector("ytmusic-settings-button img, ytmusic-nav-bar #avatar img")) &&
     !document.querySelector("ytmusic-nav-bar a.sign-in-link, ytmusic-nav-bar [aria-label*='Sign in']");
+  const items = Array.from(document.querySelectorAll("ytmusic-player-queue-item"));
+  const at = items.findIndex((q) => q.hasAttribute("selected") || q.selected);
+  const nx = at >= 0 ? items[at + 1] : null;
+  const say = (e, sel) => { const n = e && e.querySelector(sel); return n ? (n.getAttribute("title") || n.textContent || "").trim() : ""; };
+  const next = nx ? { title: say(nx, ".song-title"), artist: say(nx, ".byline") } : null;
   return JSON.stringify({
-    signedIn, title: m ? m.title : "", artist: m ? m.artist : "", album: m ? m.album : "",
+    next, signedIn, title: m ? m.title : "", artist: m ? m.artist : "", album: m ? m.album : "",
     art: m && m.artwork && m.artwork.length ? m.artwork[m.artwork.length - 1].src : "",
     playing: v ? !v.paused : false,
     position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0,
@@ -29,8 +35,21 @@ const ACTIONS = {
   like: click(["ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button", "ytmusic-player-bar ytmusic-like-button-renderer .like"]),
 };
 
+// The installed ones, and the one picked in the player ("" or missing: any that has a tab open).
+function installed() {
+  const fm = $.NSFileManager.defaultManager, home = ObjC.unwrap($.NSHomeDirectory());
+  return BROWSERS.filter(([name]) => fm.fileExistsAtPath(`/Applications/${name}.app`) || fm.fileExistsAtPath(`${home}/Applications/${name}.app`));
+}
+function chosen() {
+  const text = $.NSString.stringWithContentsOfFileEncodingError(ART_DIR + "/data/ytmusic-mini/browser", $.NSUTF8StringEncoding, null);
+  const raw = text ? ObjC.unwrap(text) : null;
+  const name = typeof raw === "string" ? raw.trim() : "";
+  return BROWSERS.some(([n]) => n === name) ? name : "";
+}
+
 function find() {
-  for (const [name, kind] of BROWSERS) {
+  const pick = chosen();
+  for (const [name, kind] of installed().filter(([n]) => !pick || n === pick)) {
     let app;
     try { app = Application(name); if (!app.running()) continue; } catch (_) { continue; }
     let urls;
@@ -74,6 +93,7 @@ function cover(url) {
 
 function main(command, arg) {
   const observed = Date.now();
+  if (command === "browsers") return { ok: true, browsers: installed().map(([n]) => n), chosen: chosen() };
   let found;
   try { found = find(); }
   catch (e) {
@@ -92,7 +112,7 @@ function main(command, arg) {
     } else if (command !== "state") return { ok: false, error: "Unknown command." };
     const info = JSON.parse(inPage(found, READ));
     return { ok: true, running: true, browser: found.name, signedIn: info.signedIn, playing: info.playing, volume: info.volume,
-      track: info.title ? { title: info.title, artist: info.artist, album: info.album, art: info.art ? cover(info.art) : null, position: info.position, duration: info.duration, liked: info.liked } : null, observed };
+      track: info.title ? { title: info.title, artist: info.artist, album: info.album, art: info.art ? cover(info.art) : null, position: info.position, duration: info.duration, liked: info.liked, next: info.next && info.next.title ? info.next : null } : null, observed };
   } catch (e) {
     const text = String(e.message || e);
     if (/Apple ?Events|AppleScript|turned off/i.test(text)) return { ok: false, needsSetting: true, browser: found.name, error: `Turn on "Allow JavaScript from Apple Events" in ${found.name}.` };
