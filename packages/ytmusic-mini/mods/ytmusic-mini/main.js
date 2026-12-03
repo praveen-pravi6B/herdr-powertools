@@ -285,7 +285,7 @@ export default class YouTubeMusicMini extends View {
         .child(div().size(250).flex_none().flex().items_center().justify_center().rounded_full().bg(t.border).shadow_lg()
           .opacity(s.playing ? 1 : 0.4)
           .child(div().size(244).relative().rounded_full().overflow_hidden().bg(t.raised)
-            .child((art ? image(this.turned(track.art)) : image(`mods/${MOD}/record.svg`)).size_full().rounded_full())
+            .child((art ?? image(`mods/${MOD}/record.svg`)).size_full().rounded_full())
             .child(div().absolute().top(64).left(64).size(116).rounded_full().border_2().border_color(t.surface).opacity(0.35))
             .child(div().absolute().top(22).left(22).size(200).rounded_full().border_1().border_color(t.surface).opacity(0.25))
             .child(div().absolute().top(105).left(105).size(34).rounded_full().bg(t.surface).border_4().border_color(t.border)))))
