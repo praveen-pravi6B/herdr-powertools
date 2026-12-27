@@ -40,14 +40,16 @@ export function following(shown, offset, viewport, content) {
 // The line a key scrolls to, from where the view is now (pointer scrolling counts), or null for a key that
 // is not one of them. A line is as tall as the text on average, so wrapped lines make this an estimate.
 // `scroll_to_item` brings a line in with the least movement: a line past the bottom edge goes to the
-// bottom, one before the top edge to the top.
+// bottom, one before the top edge to the top, and one already in view moves nothing. So Up and Down go a
+// quarter of the view past the edge, which an estimate that is some lines off still clears.
 export function keyTarget(key, offset, viewport, content, count) {
   if (!count || !content) return null;
   const line = content / count;
   const first = Math.max(0, Math.min(count - 1, Math.floor(offset / line)));
   const last = Math.max(first, Math.min(count - 1, Math.ceil((offset + viewport) / line) - 1));
   const page = Math.max(1, Math.floor(viewport / line) - 1);
-  const to = { pageup: first - page, pagedown: last + page, up: first - 1, down: last + 1, home: 0 }[key];
+  const step = Math.max(1, Math.floor(viewport / line / 4));
+  const to = { pageup: first - page, pagedown: last + page, up: first - step, down: last + step, home: 0 }[key];
   return to === undefined ? null : Math.max(0, Math.min(count - 1, to));
 }
 
@@ -107,11 +109,13 @@ export default class Logs {
 
   tick(cx) {
     if (this.closed) return;
+    this.settle(cx);
     const enabled = stacks.enabled();
     const paused = !this.eligible();
     const changed = this.off !== !enabled || this.paused !== paused;
     // Off takes what was read off the screen too: closing is not the only way to remove it.
-    if (!enabled && !this.off) { this.text = this.latest = this.error = null; this.behind = false; }
+    // A read still on its way is void too: it would put the text back when the switch is turned on again.
+    if (!enabled && !this.off) { this.text = this.latest = this.error = null; this.behind = false; this.gen++; this.reading = 0; }
     this.off = !enabled;
     this.paused = paused;
     if (changed) cx.notify();
@@ -156,6 +160,9 @@ export default class Logs {
 
   // A service to show: nothing of the last one stays.
   pick(name, cx) {
+    // Before read()'s guard: an answer for the last service must not show under this one while paused.
+    this.gen++;
+    this.reading = 0;
     this.service = name;
     this.text = null;
     this.latest = null;
@@ -166,6 +173,22 @@ export default class Logs {
 
   choose(name, cx) {
     if (name !== this.service) this.pick(name, cx);
+  }
+
+  // Held output replaces what is shown once the view is at its end again, however it got there: the wheel,
+  // the scrollbar or the keys. A tick looks too, also while paused.
+  settle(cx) {
+    if (this.closed || !this.behind || this.latest === null) return;
+    if (!atEnd(this.scroll.offset().y, this.scroll.viewport_size().height, this.scroll.content_size().height)) return;
+    this.text = this.latest;
+    this.behind = false;
+    this.jump = true;
+    cx.notify();
+  }
+
+  // A moment after a scroll, when the new position has been laid out.
+  settleSoon(cx) {
+    cx.timer.after(150, (cx) => this.settle(cx));
   }
 
   // To the newest line, and following again.
@@ -182,6 +205,7 @@ export default class Logs {
       const to = keyTarget(e.key, this.scroll.offset().y, this.scroll.viewport_size().height, this.scroll.content_size().height, (this.text ?? "").split("\n").length);
       if (to === null) return false;
       this.scroll.scroll_to_item(to);
+      this.settleSoon(cx);
     }
     cx.stop_propagation();
     return true;
@@ -209,6 +233,7 @@ export default class Logs {
     else {
       body = v_flex().id("logs-lines").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(8)
         .font_family(settings().font_family).text_size(12).text_color(t.foreground)
+        .on_scroll_wheel((_e, cx) => this.settleSoon(cx))
         .children(lines.map((l) => div().child(l || " ")));
     }
 

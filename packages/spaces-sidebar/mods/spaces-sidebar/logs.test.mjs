@@ -58,8 +58,8 @@ test("a key scrolls from where the view is, also after the pointer moved it", ()
   const at = (key, offset) => keyTarget(key, offset, 400, 6000, 300);
   assert.equal(at("pagedown", 0), 38, "from the top, one page below the last line shown (19)");
   assert.equal(at("pageup", 3000), 131, "from the middle, one page above the first line shown (150)");
-  assert.equal(at("down", 0), 20);
-  assert.equal(at("up", 3000), 149);
+  assert.equal(at("down", 0), 24, "a quarter of the view (5 lines) past the last line shown (19)");
+  assert.equal(at("up", 3000), 145, "5 lines before the first line shown (150)");
   assert.equal(at("home", 3000), 0);
   assert.equal(at("pagedown", 5600), 299, "not past the last line");
   assert.equal(at("pageup", 0), 0, "not before the first");
