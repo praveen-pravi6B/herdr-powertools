@@ -48,7 +48,7 @@ export function openMenu(kind, target, keys) {
 
 // The recent output of one service of a Compose stack, in a dialog of its own (logs.js).
 export function logs(stack, on) {
-  openOverlay({ mod: MOD, kind: "dialog", width: 680, height: 520, props: { logs: { title: `${names.stack(stack)} logs`, project: stack.project, on: on ?? null } } });
+  openOverlay({ mod: MOD, kind: "dialog", width: 680, height: 520, props: { logs: { stack: { name: stack.name, kind: stack.kind, dev: Boolean(stack.dev) }, project: stack.project, on: on ?? null } } });
 }
 
 export function naming(p) {

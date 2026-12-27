@@ -1,24 +1,24 @@
 // The recent output of one service of a Docker Compose stack, opened from a space's menu ("View logs for …")
-// as a dialog with props { logs: { title, project, on? } }. The services are chosen at the top, each with a
+// as a dialog with props { logs: { stack: { name, kind, dev }, project, on? } }. The services are chosen at the top, each with a
 // dot for how it is: green running, amber partly running or unhealthy, grey stopped (the sidebar's
 // colors; the tooltip and the label say it in words). The chosen one's last LOG_TAIL lines (stacks.js) are
 // read again every EVERY ms, only while this could be seen: the window is shown and active, and Docker and
 // DDEV in Spaces is on. Otherwise a tick does nothing, and the first tick after reads. A view that is not at
 // the end keeps the text it shows, so an error that was scrolled back to stays where it is, and says
-// "New output below" with a way to the end. Up, Page Up, Page Down, Home and End scroll it; Esc closes.
+// "New output below" with a way to the end. Up, Down, Page Up, Page Down, Home and End scroll it, from where
+// the view is; Esc closes. Every command starts only while this could be seen (`eligible()`), also the first
+// ones and the one a new service starts; the timer never stops, so the first tick that is eligible again reads.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, theme, settings, window } from "herdr";
 import * as C from "./controls.js";
 import * as stacks from "./stacks.js";
+import * as names from "./names.js";
 
 export const EVERY = 2000;
 // Within this many pixels of the end counts as at the end.
 const NEAR = 80;
-// How many lines Page Up and Page Down move.
-const PAGE = 20;
-
 // What a service's state is called, for the tooltip and a screen reader.
 export const STATE = { running: "running", partial: "partly running or unhealthy", stopped: "stopped" };
 
@@ -37,6 +37,20 @@ export function following(shown, offset, viewport, content) {
   return shown === null || atEnd(offset, viewport, content);
 }
 
+// The line a key scrolls to, from where the view is now (pointer scrolling counts), or null for a key that
+// is not one of them. A line is as tall as the text on average, so wrapped lines make this an estimate.
+// `scroll_to_item` brings a line in with the least movement: a line past the bottom edge goes to the
+// bottom, one before the top edge to the top.
+export function keyTarget(key, offset, viewport, content, count) {
+  if (!count || !content) return null;
+  const line = content / count;
+  const first = Math.max(0, Math.min(count - 1, Math.floor(offset / line)));
+  const last = Math.max(first, Math.min(count - 1, Math.ceil((offset + viewport) / line) - 1));
+  const page = Math.max(1, Math.floor(viewport / line) - 1);
+  const to = { pageup: first - page, pagedown: last + page, up: first - 1, down: last + 1, home: 0 }[key];
+  return to === undefined ? null : Math.max(0, Math.min(count - 1, to));
+}
+
 export default class Logs {
   init(cx) {
     this.handle = cx.focus_handle();
@@ -49,7 +63,6 @@ export default class Logs {
     this.behind = false; // latest has lines that are not shown
     this.error = null;
     this.jump = false; // scroll to the end after the next drawing, once
-    this.at = 0; // the line the keys scrolled to last
     this.paused = false;
     this.off = false;
     this.gen = 0; // the read that counts: a newer service or a close makes older ones void
@@ -66,23 +79,27 @@ export default class Logs {
     this.scroll?.release();
   }
 
+  // Whether a command may start now: someone can see the viewer, and the feature is on.
+  eligible() {
+    return polling({ enabled: stacks.enabled(), visible: window()?.visible, active: window()?.active });
+  }
+
   // The project's services and how each is. Run again each tick, so the dots follow the containers.
   ask(cx) {
-    if (this.asking) return;
+    if (this.asking || this.closed || !this.eligible()) return;
     this.asking = true;
     const n = props()?.logs ?? {};
     cx.spawn(async (cx) => {
       const list = await stacks.services(n.project, n.on);
       this.asking = false;
       if (this.closed) return;
-      const first = this.services === undefined || this.services === null;
       // A failed answer keeps the services already known.
       if (list === null && Array.isArray(this.services)) return;
       const changed = JSON.stringify(list) !== JSON.stringify(this.services);
       this.services = list;
-      if (first && list?.length) {
-        this.service = list.some((s) => s.name === n.service) ? n.service : list[0].name;
-        this.read(cx);
+      // The first service, also when the list was empty or failed before; one that is gone gives way to the first.
+      if (list?.length && !list.some((s) => s.name === this.service)) {
+        this.pick(list.some((s) => s.name === n.service) && !this.service ? n.service : list[0].name, cx);
       }
       if (changed) cx.notify();
     });
@@ -91,8 +108,10 @@ export default class Logs {
   tick(cx) {
     if (this.closed) return;
     const enabled = stacks.enabled();
-    const paused = !polling({ enabled, visible: window()?.visible, active: window()?.active });
+    const paused = !this.eligible();
     const changed = this.off !== !enabled || this.paused !== paused;
+    // Off takes what was read off the screen too: closing is not the only way to remove it.
+    if (!enabled && !this.off) { this.text = this.latest = this.error = null; this.behind = false; }
     this.off = !enabled;
     this.paused = paused;
     if (changed) cx.notify();
@@ -102,6 +121,7 @@ export default class Logs {
   }
 
   read(cx) {
+    if (this.closed || !this.service || !this.eligible()) return;
     const n = props()?.logs ?? {};
     const gen = ++this.gen;
     const service = this.service;
@@ -134,14 +154,18 @@ export default class Logs {
     });
   }
 
-  choose(name, cx) {
-    if (name === this.service) return;
+  // A service to show: nothing of the last one stays.
+  pick(name, cx) {
     this.service = name;
     this.text = null;
     this.latest = null;
     this.behind = false;
     this.error = null;
     this.read(cx);
+  }
+
+  choose(name, cx) {
+    if (name !== this.service) this.pick(name, cx);
   }
 
   // To the newest line, and following again.
@@ -153,13 +177,12 @@ export default class Logs {
   }
 
   key(e, cx) {
-    const last = Math.max(0, (this.text ?? "").split("\n").length - 1);
-    const to = { pageup: () => this.at - PAGE, pagedown: () => this.at + PAGE, up: () => this.at - 1, down: () => this.at + 1, home: () => 0 }[e.key];
     if (e.key === "end") this.end(cx);
-    else if (to) {
-      this.at = Math.min(last, Math.max(0, to()));
-      this.scroll.scroll_to_item(this.at);
-    } else return false;
+    else {
+      const to = keyTarget(e.key, this.scroll.offset().y, this.scroll.viewport_size().height, this.scroll.content_size().height, (this.text ?? "").split("\n").length);
+      if (to === null) return false;
+      this.scroll.scroll_to_item(to);
+    }
     cx.stop_propagation();
     return true;
   }
@@ -172,7 +195,6 @@ export default class Logs {
     const lines = this.text ? this.text.split("\n") : [];
     if (this.jump && lines.length) {
       this.scroll.scroll_to_item(lines.length - 1);
-      this.at = lines.length - 1;
       this.jump = false;
     }
 
@@ -206,13 +228,13 @@ export default class Logs {
         else this.key(e, cx);
       })
       .size_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground)
-      .child(h_flex().items_center().child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(n.title ?? "Logs"))
+      .child(h_flex().items_center().child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(n.stack ? `${names.stack(n.stack)} logs` : "Logs"))
         .child(C.esc(t, () => closeOverlay(p.overlay))))
       .when(this.services?.length > 0 && !this.off, (el) => el.child(
         h_flex().id("logs-services").flex_none().overflow_x_scroll().child(
           C.segmented(t, "logs-service", this.services.map(chip), this.service, (name, cx) => this.choose(name, cx)))))
       .child(v_flex().flex_1().min_h(0).rounded(8).border_1().border_color(t.border).bg(t.background).child(body))
-      .when(Boolean(this.error && this.text !== null), (el) => el.child(div().flex_none().text_size(11).text_color(t.ansi1).child(this.error)))
+      .when(Boolean(this.error && this.text !== null && !this.off), (el) => el.child(div().flex_none().text_size(11).text_color(t.ansi1).child(this.error)))
       .child(footer);
   }
 }

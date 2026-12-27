@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { functionsFrom } from "../../../../docs/tests/mod-view.mjs";
 
-const { polling, atEnd, following } = functionsFrom(new URL("./logs.js", import.meta.url), {}, ["polling", "atEnd", "following"]);
+const { polling, atEnd, following, keyTarget } = functionsFrom(new URL("./logs.js", import.meta.url), {}, ["polling", "atEnd", "following", "keyTarget"]);
 const { readServices, serviceState } = functionsFrom(new URL("./stacks.js", import.meta.url), {}, ["readServices", "serviceState"]);
 
-const line = (service, state, status = "") => JSON.stringify({ service, state, status });
+const line = (service, state, status = "", oneoff = "False") => JSON.stringify({ service, oneoff, state, status });
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test("the services of a project are each named once, in order, with how each is", () => {
@@ -46,4 +46,36 @@ test("new text replaces what is shown only for the first text or a view at its e
   assert.equal(following(null, 100, 400, 1000), true, "a service just chosen starts at its end whatever was scrolled before");
   assert.equal(following("lines", 600, 400, 1000), true, "at the end");
   assert.equal(following("lines", 100, 400, 1000), false, "scrolled back to read an error: it stays as it is");
+});
+
+test("one-off containers are not services", () => {
+  const out = [line("web", "running", "Up 1 hour"), line("migrate", "exited", "Exited (0)", "True"), line("web", "exited", "Exited (0)", "True")].join("\n");
+  assert.deepEqual(plain(readServices(out)), [{ name: "web", state: "running" }]);
+});
+
+test("a key scrolls from where the view is, also after the pointer moved it", () => {
+  // 300 lines of 20 px, a view of 400 px: 20 lines show, a page is 19.
+  const at = (key, offset) => keyTarget(key, offset, 400, 6000, 300);
+  assert.equal(at("pagedown", 0), 38, "from the top, one page below the last line shown (19)");
+  assert.equal(at("pageup", 3000), 131, "from the middle, one page above the first line shown (150)");
+  assert.equal(at("down", 0), 20);
+  assert.equal(at("up", 3000), 149);
+  assert.equal(at("home", 3000), 0);
+  assert.equal(at("pagedown", 5600), 299, "not past the last line");
+  assert.equal(at("pageup", 0), 0, "not before the first");
+  assert.equal(at("x", 0), null);
+  assert.equal(keyTarget("down", 0, 0, 0, 0), null, "nothing to scroll");
+});
+
+test("the output of a service is the last lines of all its containers", () => {
+  const out = Array.from({ length: 650 }, (_, i) => `l${i}`).join("\n");
+  const { logs } = functionsFrom(new URL("./stacks.js", import.meta.url), {
+    sh: async () => ({ code: 0, stdout: out + "\n", stderr: "" }),
+  }, ["logs"]);
+  return logs("p", "web", null).then((r) => {
+    const lines = r.text.split("\n");
+    assert.equal(lines.length, 300);
+    assert.equal(lines[0], "l350");
+    assert.equal(lines[299], "l649");
+  });
 });

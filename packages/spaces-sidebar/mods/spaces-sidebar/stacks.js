@@ -239,12 +239,14 @@ export async function lists(on, publishSummary, current = () => true) {
 
 // How many lines of a service's output the viewer asks for each time.
 export const LOG_TAIL = 300;
-// A service's recent output, stdout and stderr merged by the shell in the order they were written. It runs
-// from the root folder, where no compose file can be: `-p` alone names the project by its containers'
-// labels, so the stack's own files are never read (a file that can't be read, or its warnings, would
-// fail or fill the output). The project and the service are the script's arguments, never its text.
-export const LOGS = `cd / && docker compose -p "$1" logs --no-color --tail ${LOG_TAIL} "$2" 2>&1`;
-const SERVICE_FORMAT = '{"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}}}';
+// A service's recent output, stdout and stderr merged by the shell in the order they were written. `exec` puts
+// `docker` in the shell's place, so that the timeout of the call ends `docker` itself and not a shell that
+// leaves it running. It runs from the root folder, where no compose file can be: `-p` alone names the project by its
+// containers' labels, so the stack's own files are never read (a file that can't be read, or its warnings,
+// would fail or fill the output). The project and the service are the script's arguments, never its text.
+// `--tail` is per container: logs() keeps the last LOG_TAIL lines of all.
+export const LOGS = `cd / && exec docker compose -p "$1" logs --no-color --tail ${LOG_TAIL} "$2" 2>&1`;
+const SERVICE_FORMAT = '{"service":{{json (.Label "com.docker.compose.service")}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}},"state":{{json .State}},"status":{{json .Status}}}';
 
 // "running" (all its containers are, none unwell) | "partial" (some, or unwell or on its way) | "stopped".
 export function serviceState(containers) {
@@ -254,13 +256,15 @@ export function serviceState(containers) {
 }
 
 // `docker ps --format` with the service label, state and status: the project's services, each once, in
-// name order, as [{ name, state }]. A line that isn't understood is skipped.
+// name order, as [{ name, state }]. A line that isn't understood is skipped, and so is a one-off container.
 export function readServices(stdout) {
   const byName = new Map();
   for (const line of stdout.split("\n")) {
     let c;
     try { c = JSON.parse(line); } catch { continue; }
     if (!c?.service || typeof c.service !== "string") continue;
+    // `docker compose run` makes one-off containers of a service: they are not the service.
+    if (c.oneoff === "True") continue;
     if (!byName.has(c.service)) byName.set(c.service, []);
     byName.get(c.service).push({ state: String(c.state ?? ""), status: String(c.status ?? "") });
   }
@@ -280,7 +284,7 @@ export async function logs(project, service, on) {
   try {
     const r = await sh(["-c", LOGS, "sh", project, service], { on, timeout: 15000 });
     const text = r.stdout.trimEnd();
-    if (r.code === 0) return { text };
+    if (r.code === 0) return { text: text.split("\n").slice(-LOG_TAIL).join("\n") };
     return { error: (text || r.stderr.trim()).split("\n").slice(-4).join("\n") || `docker compose logs failed (${r.code})` };
   } catch (e) {
     return { error: String(e?.message ?? e) };
