@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { functionsFrom } from "../../../../docs/tests/mod-view.mjs";
 
-const { polling, atEnd, following, keyTarget } = functionsFrom(new URL("./logs.js", import.meta.url), {}, ["polling", "atEnd", "following", "keyTarget"]);
+const { polling, atEnd, following, keyTarget, keyStep, escalate, keyPlan, keyDone } = functionsFrom(new URL("./logs.js", import.meta.url), {}, ["polling", "atEnd", "following", "keyTarget", "keyStep", "escalate", "keyPlan", "keyDone"]);
 const { readServices, serviceState } = functionsFrom(new URL("./stacks.js", import.meta.url), {}, ["readServices", "serviceState"]);
 
 const line = (service, state, status = "", oneoff = "False") => JSON.stringify({ service, oneoff, state, status });
@@ -78,4 +78,80 @@ test("the output of a service is the last lines of all its containers", () => {
     assert.equal(lines[0], "l350");
     assert.equal(lines[299], "l649");
   });
+});
+
+// A scroll area of lines of the given heights, which moves as `scroll_to_item` does: by as little as brings the
+// line in, and not at all for a line already in view.
+function area(heights, viewport) {
+  const tops = heights.map((_, i) => heights.slice(0, i).reduce((a, b) => a + b, 0));
+  const content = tops.at(-1) + heights.at(-1);
+  const view = { offset: 0 };
+  return {
+    view, content, count: heights.length, viewport,
+    reveal(i) {
+      if (tops[i] < view.offset) view.offset = tops[i];
+      else if (tops[i] + heights[i] > view.offset + viewport) view.offset = tops[i] + heights[i] - viewport;
+    },
+  };
+}
+
+// One key press as logs.js does it: the plan, then a try further for as long as the view did not go the way asked.
+function press(a, key) {
+  const step = keyStep(a.viewport, a.content, a.count);
+  const view = () => ({ offset: a.view.offset, viewport: a.viewport, content: a.content, count: a.count });
+  let target = keyPlan(key, view(), a.mem);
+  const origin = a.view.offset;
+  for (let tries = 0; ; tries++) {
+    a.reveal(target);
+    const done = keyDone(key, target, origin, a.view.offset);
+    a.mem = done.mem;
+    const left = key.endsWith("down") ? target < a.count - 1 : target > 0;
+    if (done.right || !left || tries >= 8) return;
+    target = escalate(key, target, a.count, tries, step);
+  }
+}
+
+test("a key moves the view the way asked each time, also when the lines are very uneven", () => {
+  // 299 lines of 20 px and a last one of 6020 px: the average line height is far from the lines in view.
+  const a = area([...Array(299).fill(20), 6020], 400);
+  let last = -1;
+  for (let i = 0; i < 400 && a.view.offset < a.content - a.viewport; i++) {
+    press(a, "down");
+    assert.ok(a.view.offset > last, `press ${i} moved the view down`);
+    last = a.view.offset;
+  }
+  assert.equal(a.view.offset, a.content - a.viewport, "reaches the end");
+  for (let i = 0; i < 400 && a.view.offset > 0; i++) {
+    const before = a.view.offset;
+    press(a, "up");
+    assert.ok(a.view.offset < before, `up press ${i} moved the view up`);
+  }
+  assert.equal(a.view.offset, 0, "and back to the start");
+});
+
+test("after the scrollbar moved the view, the first key goes the right way and the next ones are exact", () => {
+  const a = area([...Array(299).fill(20), 6020], 400);
+  a.view.offset = 3000;
+  a.mem = { line: 1, edge: "bottom", offset: 100 }; // what an earlier key left: no longer where the view is
+  const before = a.view.offset;
+  press(a, "down");
+  assert.ok(a.view.offset > before, "down goes down");
+  const exact = keyPlan("down", { offset: a.view.offset, viewport: 400, content: a.content, count: 300 }, a.mem);
+  assert.equal(exact, a.mem.line + 1, "the next one is the neighbour of the line brought in");
+});
+
+test("a key that moves the view the wrong way is told so, and what it left is the edge it came in from", () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(keyDone("down", 25, 560, 500))), { right: false, wrong: true, mem: { line: 25, edge: "top", offset: 500 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(keyDone("down", 25, 100, 220))), { right: true, wrong: false, mem: { line: 25, edge: "bottom", offset: 220 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(keyDone("up", 5, 100, 100))), { right: false, wrong: false, mem: null });
+});
+
+test("a try after a key that moved nothing goes further each time, inside the lines", () => {
+  assert.equal(escalate("down", 10, 100, 0, 5), 15);
+  assert.equal(escalate("down", 15, 100, 1, 5), 25);
+  assert.equal(escalate("up", 50, 100, 2, 5), 30);
+  assert.equal(escalate("down", 95, 100, 3, 5), 99);
+  assert.equal(escalate("pageup", 3, 100, 3, 5), 0);
+  assert.equal(keyStep(400, 6000, 300), 5);
+  assert.equal(keyStep(0, 0, 0), 1);
 });

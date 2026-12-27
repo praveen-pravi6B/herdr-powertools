@@ -19,6 +19,8 @@ import * as names from "./names.js";
 export const EVERY = 2000;
 // Within this many pixels of the end counts as at the end.
 const NEAR = 80;
+// How many times a key that moved nothing tries a line further.
+const MOVES = 8;
 // What a service's state is called, for the tooltip and a screen reader.
 export const STATE = { running: "running", partial: "partly running or unhealthy", stopped: "stopped" };
 
@@ -53,6 +55,44 @@ export function keyTarget(key, offset, viewport, content, count) {
   return to === undefined ? null : Math.max(0, Math.min(count - 1, to));
 }
 
+// What a key does next, from where the view is and what the last key left (`mem`: { line, edge, offset }, or
+// null). A line a key brought in sits at the view's edge exactly, so while the view is where that left it, the
+// next key the same way goes to its neighbour: always a move. Otherwise (the first key, or after the wheel
+// or the scrollbar) it is the estimate of keyTarget(), which wrapped lines can put in view or the wrong way.
+export function keyPlan(key, view, mem) {
+  const { offset, viewport, content, count } = view;
+  const down = key === "down" || key === "pagedown";
+  if (key === "home") return 0;
+  if (mem && Math.abs(offset - mem.offset) < 1 && mem.edge === (down ? "bottom" : "top")) {
+    const page = Math.max(1, Math.floor(viewport / (content / count)) - 1);
+    const by = key.startsWith("page") ? page : 1;
+    return Math.max(0, Math.min(count - 1, mem.line + (down ? by : -by)));
+  }
+  return keyTarget(key, offset, viewport, content, count);
+}
+
+// What a key left, from the offset before and after: whether the view went the way asked or the wrong way, and
+// what the next key starts from. A line brought in is at the edge it came in from.
+export function keyDone(key, target, before, now) {
+  const down = key === "down" || key === "pagedown";
+  const right = down ? now - before > 0.5 : before - now > 0.5;
+  const wrong = down ? before - now > 0.5 : now - before > 0.5;
+  return { right, wrong, mem: right || wrong ? { line: target, edge: right ? (down ? "bottom" : "top") : (down ? "top" : "bottom"), offset: now } : null };
+}
+
+// How far Up and Down go: a quarter of the view, in lines.
+export function keyStep(viewport, content, count) {
+  return count && content ? Math.max(1, Math.floor(viewport / (content / count) / 4)) : 1;
+}
+
+// The line to try after a key moved nothing, because wrapped lines put the estimate's target in view:
+// each try goes twice as far as the last (`tries` is how many have failed), so the view moves in a few tries
+// whatever the line heights are.
+export function escalate(key, target, count, tries, step) {
+  const by = step * 2 ** tries;
+  return Math.max(0, Math.min(count - 1, key === "down" || key === "pagedown" ? target + by : target - by));
+}
+
 export default class Logs {
   init(cx) {
     this.handle = cx.focus_handle();
@@ -69,6 +109,7 @@ export default class Logs {
     this.off = false;
     this.gen = 0; // the read that counts: a newer service or a close makes older ones void
     this.reading = 0;
+    this.mem = null; // what the last key left, for the next (keyPlan)
     this.asking = false;
     this.closed = false;
     this.ask(cx);
@@ -202,13 +243,31 @@ export default class Logs {
   key(e, cx) {
     if (e.key === "end") this.end(cx);
     else {
-      const to = keyTarget(e.key, this.scroll.offset().y, this.scroll.viewport_size().height, this.scroll.content_size().height, (this.text ?? "").split("\n").length);
-      if (to === null) return false;
-      this.scroll.scroll_to_item(to);
-      this.settleSoon(cx);
+      const count = (this.text ?? "").split("\n").length;
+      const { y } = this.scroll.offset(), { height } = this.scroll.viewport_size(), content = this.scroll.content_size().height;
+      if (keyTarget(e.key, y, height, content, count) === null) return false;
+      const to = keyPlan(e.key, { offset: y, viewport: height, content, count }, this.mem);
+      this.go(e.key, to, 0, keyStep(height, content, count), count, cx);
     }
     cx.stop_propagation();
     return true;
+  }
+
+  // Scrolls to a line, and looks a moment later how the view moved: if it did not go the way asked (the line was
+  // already in view, or the estimate was on the wrong side) and there are lines left that way, it tries a line
+  // further each time, up to MOVES times. `origin` is where the view was when the key came: a try that moved it
+  // the wrong way still counts as not having moved.
+  go(key, target, tries, step, count, cx, origin = this.scroll.offset().y) {
+    this.scroll.scroll_to_item(target);
+    cx.timer.after(150, (cx) => {
+      if (this.closed) return;
+      const down = key === "down" || key === "pagedown";
+      const left = down ? target < count - 1 : target > 0;
+      const done = keyDone(key, target, origin, this.scroll.offset().y);
+      this.mem = done.mem;
+      if (!done.right && left && tries < MOVES) this.go(key, escalate(key, target, count, tries, step), tries + 1, step, count, cx, origin);
+      else this.settle(cx);
+    });
   }
 
   render() {
