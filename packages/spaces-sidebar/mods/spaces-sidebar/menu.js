@@ -46,6 +46,11 @@ export function openMenu(kind, target, keys) {
   openOverlay({ mod: MOD, kind: "popup", width: 236, height: MAX_HEIGHT, props: { menu: kind, menuId, target, keys } });
 }
 
+// The recent output of one service of a Compose stack, in a dialog of its own (logs.js).
+export function logs(stack, on) {
+  openOverlay({ mod: MOD, kind: "dialog", width: 680, height: 520, props: { logs: { title: `${names.stack(stack)} logs`, project: stack.project, on: on ?? null } } });
+}
+
 export function naming(p) {
   openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 208, props: { naming: p } });
 }
@@ -111,8 +116,11 @@ function rows(p, apps, adminer, moving) {
           links.push(["Open site", s.url]);
           if (s.state === "running") links.push(["Open Mailpit", s.mailpit], ["Open Adminer", adminer?.get(s.id)]);
         }
+        // A stack never brought up has no containers, so no logs.
+        const output = s.kind === "compose" && s.project ? [{ key: `${s.id}/logs`, label: `View logs for ${name}…`, icon: "file-text", act: () => logs(s, tg.on) }] : [];
         return [
           { key: s.id, label: `${up ? "Stop" : "Start"} ${name}`, icon: up ? "stop" : "play", rule: i === 0, hint: s.acting ?? "", act: s.acting ? () => {} : act(up ? "stop" : "start") },
+          ...output,
           ...links.filter(([, url]) => stacks.webUrl(url)).map(([label, url]) => ({
             key: `${s.id}/${label}`, label, icon: "globe", hint: label === "Open site" && !names.hidden() ? url.replace(/^https?:\/\//i, "") : "",
             act: () => stacks.request({ op: "site", on: tg.on ?? null, url }),

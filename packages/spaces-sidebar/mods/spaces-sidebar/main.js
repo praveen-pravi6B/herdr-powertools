@@ -33,6 +33,7 @@ import Menu, { naming, openMenu } from "./menu.js";
 import Appearance, { removeImport } from "./appearance.js";
 import { EMOJI, folderMark, spaceTile, letterMark } from "./marks.js";
 import Naming from "./naming.js";
+import Logs from "./logs.js";
 import * as names from "./names.js";
 import { PALETTE, DEFAULT_COLOR, lettersOn, markFill } from "./colors.js";
 import { statsRow, statsSide, currentStats, STATS_KEY } from "./stats-row.js";
@@ -232,7 +233,7 @@ export default class Spaces extends View {
   init(_props, cx) {
     // Opened by itself as a popup or a dialog: the menu, the naming prompt.
     const p = props();
-    const Other = p?.appearance ? Appearance : p?.menu ? Menu : p?.naming ? Naming : p?.agentMenu ? AgentMenu : null;
+    const Other = p?.appearance ? Appearance : p?.menu ? Menu : p?.naming ? Naming : p?.logs ? Logs : p?.agentMenu ? AgentMenu : null;
     if (Other) {
       this.other = new Other();
       this.other.init(cx);

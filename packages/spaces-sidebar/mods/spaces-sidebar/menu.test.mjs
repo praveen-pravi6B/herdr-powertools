@@ -17,10 +17,10 @@ const every = el => typeof el === "string" ? [] : [el, ...(el?.kids ?? []).flatM
 const own = el => el.kids.flatMap(kid => typeof kid === "string" ? [kid] : own(kid));
 
 // A space's menu with `names` as the folders of its machine, the space itself in the folder `at`.
-function menu(names, { at = null, icon, stacks = 0 } = {}) {
+function menu(names, { at = null, icon, stacks = 0, compose = false } = {}) {
   const did = [], scrolled = [], redrawn = [];
   const folders = names.map((name, i) => ({ id: "f" + i, name }));
-  const stack = i => ({ id: "s" + i, state: "stopped" });
+  const stack = i => ({ id: "s" + i, state: "stopped", ...(compose ? { kind: "compose", project: compose === "new" ? null : "p" + i } : {}) });
   const mod = view(new URL("./menu.js", import.meta.url), {
     div: element, svg: element, h_flex: element, v_flex: element,
     C: { chevron: (_t, open) => open ? "[open]" : "[folded]" },
@@ -159,4 +159,13 @@ test("a chosen icon has the look of the dialog's, also with the keyboard on it",
   m.press("right");
   assert.deepEqual(tile("quick-icon0"), [28, 7, "accent", "selected"]);
   assert.deepEqual(tile("quick-icon1"), [28, 7, "accent", undefined]);
+});
+
+test("a Compose stack that has containers has View logs, and one never brought up does not", () => {
+  const made = menu(["Work"], { stacks: 1, compose: true });
+  assert.ok(made.labels().includes("View logs for s0…"));
+  made.click("View logs for s0…");
+  assert.deepEqual(made.did, ["close o1", "logs"]);
+  assert.ok(!menu(["Work"], { stacks: 1, compose: "new" }).labels().includes("View logs for s0…"));
+  assert.ok(!menu(["Work"], { stacks: 1 }).labels().some(l => l.startsWith("View logs")));
 });

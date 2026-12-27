@@ -34,6 +34,8 @@ Turn off **Git state in Spaces** in **[Power Tools Settings](powertools-settings
 
 Turn off **Docker and DDEV in Spaces** in **[Power Tools Settings](powertools-settings.md) → Features** to stop scanning project folders and checking containers on every machine. The buttons and menu items disappear. Running containers keep running. To also skip Docker when the usage dashboard opens, turn off [Collect devcontainer usage](usage.md#collection) or disable Agent Usage.
 
+**View logs for …** in a space's menu opens the recent output of a Docker Compose service, for a stack that has containers. The services are at the top, each with a dot: green when all its containers run, amber when only some do or one is unhealthy, grey when it is stopped (hover for the words). The last 300 lines of the one you pick are read again every 2 seconds while Herdr is in front. Scroll back to read an error and the view stays as it is: a line under the text says "New output below", and **Jump to the end** (or End) follows again. Up, Down, Page Up, Page Down and Home scroll from the keyboard. Reading pauses while Herdr is in the background, and stops with **Docker and DDEV in Spaces** (see [Power Tools Settings](powertools-settings.md)) until it is turned on again.
+
 Right-click a running local DDEV project for **Open site** and **Open Mailpit**. **Open Adminer** appears when DDEV reports a running Adminer service with a web address. Each link opens in your default browser at the URL DDEV reports for that project, including custom ports. Mailpit uses the project’s DDEV router.
 
 ## Colors and icons
