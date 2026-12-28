@@ -165,3 +165,19 @@ test("a service named like an option is still a service, and a remote failure na
   assert.doesNotMatch((await failing.logs("p", "web", "secret-box")).error, /secret-box/);
   assert.match((await failing.logs("p", "web", null)).error, /timed out/);
 });
+
+test("End, or a new service, ends a key's retries: the last navigation wins", () => {
+  const timers = [];
+  const { Logs } = functionsFrom(new URL("./logs.js", import.meta.url), {}, ["Logs"]);
+  const l = Object.create(Logs.prototype);
+  const jumps = [];
+  l.nav = 0; l.closed = false; l.mem = null; l.latest = "a"; l.behind = false; l.text = "a";
+  l.scroll = { offset: () => ({ y: 100 }), scroll_to_item: (i) => jumps.push(i), viewport_size: () => ({ height: 400 }), content_size: () => ({ height: 6000 }) };
+  const cx = { notify() {}, timer: { after: (_ms, f) => timers.push(f) } };
+  l.go("pageup", 5, 0, 5, 300, cx);       // a key whose check is still waiting
+  l.end(cx);                              // End comes first
+  const before = jumps.length;
+  timers.shift()(cx);                     // the key's check runs now
+  assert.equal(jumps.length, before, "the old key tries nothing further");
+  assert.equal(timers.length, 0);
+});

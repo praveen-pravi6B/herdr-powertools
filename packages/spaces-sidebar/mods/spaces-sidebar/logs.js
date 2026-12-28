@@ -111,6 +111,7 @@ export default class Logs {
     this.gen = 0; // the read that counts: a newer service or a close makes older ones void
     this.reading = 0;
     this.mem = null; // what the last key left, for the next (keyPlan)
+    this.nav = 0; // the last navigation (a key, End, a new service): a retry of an older one stops
     this.asking = false;
     this.closed = false;
     this.ask(cx);
@@ -204,6 +205,7 @@ export default class Logs {
   pick(name, cx) {
     // Before read()'s guard: an answer for the last service must not show under this one while paused.
     this.gen++;
+    this.nav++;
     this.reading = 0;
     this.service = name;
     this.text = null;
@@ -235,6 +237,7 @@ export default class Logs {
 
   // To the newest line, and following again.
   end(cx) {
+    this.nav++;
     if (this.latest !== null) this.text = this.latest;
     this.behind = false;
     this.jump = true;
@@ -247,6 +250,7 @@ export default class Logs {
       const count = (this.text ?? "").split("\n").length;
       const { y } = this.scroll.offset(), { height } = this.scroll.viewport_size(), content = this.scroll.content_size().height;
       if (keyTarget(e.key, y, height, content, count) === null) return false;
+      this.nav++;
       const to = keyPlan(e.key, { offset: y, viewport: height, content, count }, this.mem);
       this.go(e.key, to, 0, keyStep(height, content, count), count, cx);
     }
@@ -259,11 +263,12 @@ export default class Logs {
   // further each time, up to MOVES times. `origin` is where the view was when the key came: a try that moved it
   // the wrong way still counts as not having moved.
   go(key, target, tries, step, count, cx, origin = this.scroll.offset().y) {
+    const nav = this.nav;
     this.scroll.scroll_to_item(target);
     // The request runs when the area is laid out again, and a quiet log would not draw: ask for it.
     cx.notify();
     cx.timer.after(150, (cx) => {
-      if (this.closed) return;
+      if (this.closed || this.nav !== nav) return;
       const down = key === "down" || key === "pagedown";
       const left = down ? target < count - 1 : target > 0;
       const done = keyDone(key, target, origin, this.scroll.offset().y);
