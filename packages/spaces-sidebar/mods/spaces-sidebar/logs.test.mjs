@@ -38,7 +38,8 @@ test("the log is read only while it can be seen and the feature is on", () => {
 test("a view is at its end within a few pixels of it, or when there is nothing to scroll", () => {
   assert.equal(atEnd(0, 0, 0), true);
   assert.equal(atEnd(600, 400, 1000), true);
-  assert.equal(atEnd(540, 400, 1000), true);
+  assert.equal(atEnd(540, 400, 1000), false, "60 px back is a reader, not the end");
+  assert.equal(atEnd(590, 400, 1000), true, "the padding under the last line is the end");
   assert.equal(atEnd(100, 400, 1000), false);
 });
 
@@ -154,4 +155,13 @@ test("a try after a key that moved nothing goes further each time, inside the li
   assert.equal(escalate("pageup", 3, 100, 3, 5), 0);
   assert.equal(keyStep(400, 6000, 300), 5);
   assert.equal(keyStep(0, 0, 0), 1);
+});
+
+test("a service named like an option is still a service, and a remote failure names no machine", async () => {
+  const mod = new URL("./stacks.js", import.meta.url);
+  const { LOGS } = functionsFrom(mod, {}, ["LOGS"]);
+  assert.match(LOGS, / -- "\$2"/);
+  const failing = functionsFrom(mod, { sh: async () => { throw new Error("secret-box timed out"); } }, ["logs"]);
+  assert.doesNotMatch((await failing.logs("p", "web", "secret-box")).error, /secret-box/);
+  assert.match((await failing.logs("p", "web", null)).error, /timed out/);
 });

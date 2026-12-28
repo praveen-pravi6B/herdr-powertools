@@ -17,8 +17,9 @@ import * as stacks from "./stacks.js";
 import * as names from "./names.js";
 
 export const EVERY = 2000;
-// Within this many pixels of the end counts as at the end.
-const NEAR = 80;
+// Within this many pixels of the end counts as at the end: the area's padding (8) and the marker after the last
+// line (1), where the jump to the end stops, and a little over. A line is about 16, so one line back is not at the end.
+const NEAR = 12;
 // How many times a key that moved nothing tries a line further.
 const MOVES = 8;
 // What a service's state is called, for the tooltip and a screen reader.
@@ -259,6 +260,8 @@ export default class Logs {
   // the wrong way still counts as not having moved.
   go(key, target, tries, step, count, cx, origin = this.scroll.offset().y) {
     this.scroll.scroll_to_item(target);
+    // The request runs when the area is laid out again, and a quiet log would not draw: ask for it.
+    cx.notify();
     cx.timer.after(150, (cx) => {
       if (this.closed) return;
       const down = key === "down" || key === "pagedown";
@@ -277,7 +280,8 @@ export default class Logs {
     const say = (text, error = false) => C.message(t, text, error);
     const lines = this.text ? this.text.split("\n") : [];
     if (this.jump && lines.length) {
-      this.scroll.scroll_to_item(lines.length - 1);
+      // The marker after the last line, not the line: a last line taller than the view would be shown from its top.
+      this.scroll.scroll_to_item(lines.length);
       this.jump = false;
     }
 
@@ -293,7 +297,7 @@ export default class Logs {
       body = v_flex().id("logs-lines").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(8)
         .font_family(settings().font_family).text_size(12).text_color(t.foreground)
         .on_scroll_wheel((_e, cx) => this.settleSoon(cx))
-        .children(lines.map((l) => div().child(l || " ")));
+        .children([...lines.map((l) => div().child(l || " ")), div().h(1).flex_none()]);
     }
 
     const color = { running: t.ansi2, partial: t.ansi3, stopped: t.dim };

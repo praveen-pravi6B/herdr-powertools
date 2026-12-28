@@ -243,9 +243,10 @@ export const LOG_TAIL = 300;
 // `docker` in the shell's place, so that the timeout of the call ends `docker` itself and not a shell that
 // leaves it running. It runs from the root folder, where no compose file can be: `-p` alone names the project by its
 // containers' labels, so the stack's own files are never read (a file that can't be read, or its warnings,
-// would fail or fill the output). The project and the service are the script's arguments, never its text.
+// would fail or fill the output). The project and the service are the script's arguments, never its text, and
+// `--` ends the options, so a service named like one (`--timestamps`) is still a service.
 // `--tail` is per container: logs() keeps the last LOG_TAIL lines of all.
-export const LOGS = `cd / && exec docker compose -p "$1" logs --no-color --tail ${LOG_TAIL} "$2" 2>&1`;
+export const LOGS = `cd / && exec docker compose -p "$1" logs --no-color --tail ${LOG_TAIL} -- "$2" 2>&1`;
 const SERVICE_FORMAT = '{"service":{{json (.Label "com.docker.compose.service")}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}},"state":{{json .State}},"status":{{json .Status}}}';
 
 // "running" (all its containers are, none unwell) | "partial" (some, or unwell or on its way) | "stopped".
@@ -287,7 +288,9 @@ export async function logs(project, service, on) {
     if (r.code === 0) return { text: text.split("\n").slice(-LOG_TAIL).join("\n") };
     return { error: (text || r.stderr.trim()).split("\n").slice(-4).join("\n") || `docker compose logs failed (${r.code})` };
   } catch (e) {
-    return { error: String(e?.message ?? e) };
+    // A call that failed on a machine names it, and the dialog draws what it is given as it is: with Hide names on, that
+    // would show the real name. So a remote failure says only where it happened.
+    return { error: on ? "Couldn’t read the logs from the remote machine" : String(e?.message ?? e) };
   }
 }
 
